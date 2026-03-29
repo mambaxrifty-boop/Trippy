@@ -1,7 +1,6 @@
 #!/bin/sh
 
-if [ ! -f /tmp/discord-bot.lock ]; then
-  touch /tmp/discord-bot.lock
+if mkdir /tmp/discord-bot.lock 2>/dev/null; then
   echo "Starting Discord bot..."
   node --enable-source-maps artifacts/discord-bot/dist/index.cjs &
 else
