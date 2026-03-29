@@ -105,7 +105,7 @@ client.on(Events.MessageCreate, async (message: Message) => {
     return;
   }
 
-  if (!content.startsWith("!")) return;
+  if (!content.startsWith(".")) return;
 
   const args = content.slice(1).trim().split(/\s+/);
   const command = args[0]?.toLowerCase();
@@ -168,9 +168,9 @@ client.on(Events.MessageCreate, async (message: Message) => {
       .setTitle("😭 Sob Bot Help")
       .setColor(Colors.Blurple)
       .addFields(
-        { name: "`!sobs`", value: "Check your own sob count", inline: false },
-        { name: "`!sobs @user`", value: "Check someone else's sob count", inline: false },
-        { name: "`!leaderboard` / `!lb`", value: "See the top 10 most sobbed members", inline: false },
+        { name: "`.sobs`", value: "Check your own sob count", inline: false },
+        { name: "`.sobs @user`", value: "Check someone else's sob count", inline: false },
+        { name: "`.leaderboard` / `.lb`", value: "See the top 10 most sobbed members", inline: false },
       )
       .setFooter({ text: "React 😭 to any message to add a sob • Type x to trigger a sob react" });
 
