@@ -274,7 +274,7 @@ client.on(Events.Error, (err) => {
 });
 
 client.on(Events.ShardDisconnect, (event, shardId) => {
-  console.warn(`Shard ${shardId} disconnected (code ${event.code}). Discord.js will attempt to reconnect.`);
+  console.warn(`Shard ${shardId} disconnected (code ${event.code}).`);
 });
 
 client.on(Events.ShardReconnecting, (shardId) => {
@@ -298,7 +298,7 @@ if (!token) {
   throw new Error("DISCORD_BOT_TOKEN environment variable is required");
 }
 
-async function start() {
+async function login() {
   let retries = 0;
   while (true) {
     try {
@@ -313,4 +313,28 @@ async function start() {
   }
 }
 
-start();
+// Watchdog: check every 60s if the connection has gone zombie.
+// A ping of -1 means the WebSocket is not connected/heartbeating.
+const WATCHDOG_INTERVAL_MS = 60_000;
+const ZOMBIE_PING_THRESHOLD = 30_000;
+
+setInterval(async () => {
+  const ping = client.ws.ping;
+  const status = client.ws.status;
+
+  // status 0 = READY, anything else means not fully connected
+  if (status !== 0 || ping === -1 || ping > ZOMBIE_PING_THRESHOLD) {
+    console.warn(`Watchdog: unhealthy connection detected (status=${status}, ping=${ping}ms). Reconnecting...`);
+    try {
+      client.destroy();
+      await login();
+      console.log("Watchdog: reconnected successfully.");
+    } catch (err) {
+      console.error("Watchdog: reconnect failed:", err);
+    }
+  } else {
+    console.log(`Watchdog: connection healthy (status=${status}, ping=${ping}ms).`);
+  }
+}, WATCHDOG_INTERVAL_MS);
+
+login();
