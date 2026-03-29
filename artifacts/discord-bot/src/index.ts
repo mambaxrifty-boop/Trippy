@@ -189,6 +189,28 @@ client.on(Events.MessageCreate, async (message: Message) => {
     return;
   }
 
+  if (command === "sobsreset") {
+    const isAdmin = message.member?.permissions.has("Administrator") || message.member?.permissions.has("ManageGuild");
+    const targetUser = message.mentions.users.first();
+
+    if (targetUser && !isAdmin) {
+      await message.reply("You need Administrator or Manage Server permission to reset someone else's sobs.");
+      return;
+    }
+
+    const resetUser = targetUser ?? message.author;
+    try {
+      await db.delete(messageSobCountsTable).where(eq(messageSobCountsTable.targetUserId, resetUser.id));
+      await db.update(sobsTable).set({ sobCount: 0, updatedAt: new Date() }).where(eq(sobsTable.userId, resetUser.id));
+      const who = resetUser.id === message.author.id ? "Your" : `<@${resetUser.id}>'s`;
+      await message.reply({ content: `${who} sob count has been reset to 0. 🧹`, allowedMentions: { users: [] } });
+    } catch (err) {
+      console.error("Error resetting sobs:", err);
+      await message.reply("Something went wrong resetting the sob count.");
+    }
+    return;
+  }
+
   if (command === "help") {
     const embed = new EmbedBuilder()
       .setTitle("😭 Sob Bot Help")
@@ -197,6 +219,8 @@ client.on(Events.MessageCreate, async (message: Message) => {
         { name: "`.sobs`", value: "Check your own sob count", inline: false },
         { name: "`.sobs @user`", value: "Check someone else's sob count", inline: false },
         { name: "`.leaderboard` / `.lb`", value: "See the top 10 most sobbed members", inline: false },
+        { name: "`.sobsreset`", value: "Reset your own sob count to 0", inline: false },
+        { name: "`.sobsreset @user`", value: "Reset someone's sob count (Admin only)", inline: false },
       )
       .setFooter({ text: "React 😭 to any message to add a sob • Type x to trigger a sob react" });
 
