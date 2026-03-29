@@ -12,7 +12,6 @@ import { db, sobsTable } from "@workspace/db";
 import { eq, desc, sql } from "drizzle-orm";
 
 const SOB_EMOJI = "😭";
-const SOB_TRIGGER = "x";
 
 const client = new Client({
   intents: [
@@ -97,15 +96,6 @@ client.on(Events.MessageCreate, async (message: Message) => {
 
   const content = message.content.trim().toLowerCase();
 
-  if (content === SOB_TRIGGER || content === SOB_TRIGGER.toUpperCase()) {
-    try {
-      await message.react(SOB_EMOJI);
-    } catch (err) {
-      console.error("Failed to react to x message:", err);
-    }
-    return;
-  }
-
   if (!content.startsWith("!")) return;
 
   const args = message.content.slice(1).trim().split(/\s+/);
@@ -160,8 +150,7 @@ client.on(Events.MessageCreate, async (message: Message) => {
       "`!sobs` — See your own sob count\n" +
       "`!sobs @user` — See someone else's sob count\n" +
       "`!leaderboard` or `!lb` — See the top 10 most sobbed members\n\n" +
-      "React 😭 to any message to count a sob for that person!\n" +
-      "Type `x` alone in a message and I'll sob react automatically 😭"
+      "React 😭 to any message to count a sob for that person!"
     );
   }
 });
