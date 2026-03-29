@@ -128,6 +128,7 @@ async function recordReactionRemove(
 
 client.once(Events.ClientReady, (readyClient) => {
   console.log(`Sob bot ready! Logged in as ${readyClient.user.tag}`);
+  readyClient.user.setActivity("/trippystan");
 });
 
 client.on(Events.MessageCreate, async (message: Message) => {
