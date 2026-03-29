@@ -17,6 +17,22 @@ const SOB_EMOJI = "😭";
 
 const handledMessages = new Set<string>();
 
+// In production, ping the deployed server every 30s to keep autoscale alive
+if (process.env.NODE_ENV === "production") {
+  const domain = process.env.REPLIT_DOMAINS?.split(",")[0];
+  if (domain) {
+    const keepAliveUrl = `https://${domain}/api/healthz`;
+    console.log(`Keep-alive pinging ${keepAliveUrl} every 30s`);
+    setInterval(async () => {
+      try {
+        await fetch(keepAliveUrl);
+      } catch {
+        // silently ignore - watchdog handles reconnection
+      }
+    }, 30_000);
+  }
+}
+
 const client = new Client({
   intents: [
     GatewayIntentBits.Guilds,
