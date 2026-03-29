@@ -269,9 +269,48 @@ client.on(
   }
 );
 
+client.on(Events.Error, (err) => {
+  console.error("Discord client error:", err);
+});
+
+client.on(Events.ShardDisconnect, (event, shardId) => {
+  console.warn(`Shard ${shardId} disconnected (code ${event.code}). Discord.js will attempt to reconnect.`);
+});
+
+client.on(Events.ShardReconnecting, (shardId) => {
+  console.log(`Shard ${shardId} reconnecting...`);
+});
+
+client.on(Events.ShardResume, (shardId, replayedEvents) => {
+  console.log(`Shard ${shardId} resumed. Replayed ${replayedEvents} events.`);
+});
+
+process.on("unhandledRejection", (reason) => {
+  console.error("Unhandled promise rejection:", reason);
+});
+
+process.on("uncaughtException", (err) => {
+  console.error("Uncaught exception:", err);
+});
+
 const token = process.env.DISCORD_BOT_TOKEN;
 if (!token) {
   throw new Error("DISCORD_BOT_TOKEN environment variable is required");
 }
 
-client.login(token);
+async function start() {
+  let retries = 0;
+  while (true) {
+    try {
+      await client.login(token);
+      return;
+    } catch (err) {
+      retries++;
+      const delay = Math.min(5000 * retries, 60000);
+      console.error(`Failed to log in (attempt ${retries}), retrying in ${delay / 1000}s:`, err);
+      await new Promise((res) => setTimeout(res, delay));
+    }
+  }
+}
+
+start();
