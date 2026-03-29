@@ -2,6 +2,8 @@ import {
   Client,
   GatewayIntentBits,
   Events,
+  EmbedBuilder,
+  Colors,
   type Message,
   type MessageReaction,
   type PartialMessageReaction,
@@ -49,14 +51,13 @@ async function getSobCount(userId: string): Promise<number> {
 async function incrementSobs(
   userId: string,
   username: string,
-  displayName: string,
-  amount: number
+  displayName: string
 ): Promise<number> {
   await ensureUser(userId, username, displayName);
   const result = await db
     .update(sobsTable)
     .set({
-      sobCount: sql`${sobsTable.sobCount} + ${amount}`,
+      sobCount: sql`${sobsTable.sobCount} + 1`,
       updatedAt: new Date(),
     })
     .where(eq(sobsTable.userId, userId))
@@ -64,14 +65,11 @@ async function incrementSobs(
   return result[0]?.sobCount ?? 0;
 }
 
-async function decrementSobs(
-  userId: string,
-  amount: number
-): Promise<number> {
+async function decrementSobs(userId: string): Promise<number> {
   const result = await db
     .update(sobsTable)
     .set({
-      sobCount: sql`GREATEST(${sobsTable.sobCount} - ${amount}, 0)`,
+      sobCount: sql`GREATEST(${sobsTable.sobCount} - 1, 0)`,
       updatedAt: new Date(),
     })
     .where(eq(sobsTable.userId, userId))
@@ -83,6 +81,7 @@ async function getLeaderboard(limit = 10): Promise<Array<typeof sobsTable.$infer
   return db
     .select()
     .from(sobsTable)
+    .where(sql`${sobsTable.sobCount} > 0`)
     .orderBy(desc(sobsTable.sobCount))
     .limit(limit);
 }
@@ -94,11 +93,21 @@ client.once(Events.ClientReady, (readyClient) => {
 client.on(Events.MessageCreate, async (message: Message) => {
   if (message.author.bot) return;
 
-  const content = message.content.trim().toLowerCase();
+  const content = message.content.trim();
+
+  // Auto-react with sob when someone types x (case-insensitive)
+  if (content.toLowerCase() === "x") {
+    try {
+      await message.react(SOB_EMOJI);
+    } catch (err) {
+      console.error("Failed to react:", err);
+    }
+    return;
+  }
 
   if (!content.startsWith("!")) return;
 
-  const args = message.content.slice(1).trim().split(/\s+/);
+  const args = content.slice(1).trim().split(/\s+/);
   const command = args[0]?.toLowerCase();
 
   if (command === "sobs") {
@@ -113,7 +122,8 @@ client.on(Events.MessageCreate, async (message: Message) => {
       const isSelf = targetUser.id === message.author.id;
       const who = isSelf ? "You have" : `<@${targetUser.id}> has`;
       await message.reply(
-        `${who} received **${count}** sob${count === 1 ? "" : "s"} 😭`
+        `${who} received **${count}** sob${count === 1 ? "" : "s"} 😭`,
+        { allowedMentions: { repliedUser: true, users: [] } } as any
       );
     } catch (err) {
       console.error("Error fetching sobs:", err);
@@ -126,17 +136,26 @@ client.on(Events.MessageCreate, async (message: Message) => {
     try {
       const board = await getLeaderboard(10);
       if (board.length === 0) {
-        await message.reply("No sobs have been recorded yet! 😢");
+        await message.reply("No sobs have been recorded yet! React 😭 to someone's message to get started.");
         return;
       }
-      const lines = board.map((entry, i) => {
-        const medal = i === 0 ? "🥇" : i === 1 ? "🥈" : i === 2 ? "🥉" : `**${i + 1}.**`;
-        return `${medal} <@${entry.userId}> — **${entry.sobCount}** sob${entry.sobCount === 1 ? "" : "s"} 😭`;
-      });
-      await message.reply({
-        content: `**😭 Sob Leaderboard 😭**\n${lines.join("\n")}`,
-        allowedMentions: { users: [] },
-      });
+
+      const medals = ["🥇", "🥈", "🥉"];
+      const description = board
+        .map((entry, i) => {
+          const rank = medals[i] ?? `**#${i + 1}**`;
+          return `${rank} <@${entry.userId}> — **${entry.sobCount}** sob${entry.sobCount === 1 ? "" : "s"}`;
+        })
+        .join("\n");
+
+      const embed = new EmbedBuilder()
+        .setTitle("😭 Sob Leaderboard")
+        .setDescription(description)
+        .setColor(Colors.Blurple)
+        .setFooter({ text: "React 😭 to messages to add sobs" })
+        .setTimestamp();
+
+      await message.reply({ embeds: [embed], allowedMentions: { users: [] } });
     } catch (err) {
       console.error("Error fetching leaderboard:", err);
       await message.reply("Something went wrong fetching the leaderboard.");
@@ -145,13 +164,17 @@ client.on(Events.MessageCreate, async (message: Message) => {
   }
 
   if (command === "help") {
-    await message.reply(
-      "**Sob Bot Commands:**\n" +
-      "`!sobs` — See your own sob count\n" +
-      "`!sobs @user` — See someone else's sob count\n" +
-      "`!leaderboard` or `!lb` — See the top 10 most sobbed members\n\n" +
-      "React 😭 to any message to count a sob for that person!"
-    );
+    const embed = new EmbedBuilder()
+      .setTitle("😭 Sob Bot Help")
+      .setColor(Colors.Blurple)
+      .addFields(
+        { name: "`!sobs`", value: "Check your own sob count", inline: false },
+        { name: "`!sobs @user`", value: "Check someone else's sob count", inline: false },
+        { name: "`!leaderboard` / `!lb`", value: "See the top 10 most sobbed members", inline: false },
+      )
+      .setFooter({ text: "React 😭 to any message to add a sob • Type x to trigger a sob react" });
+
+    await message.reply({ embeds: [embed] });
   }
 });
 
@@ -177,6 +200,7 @@ client.on(
         messageAuthor.username,
         messageAuthor.displayName ?? messageAuthor.username
       );
+      console.log(`+1 sob for ${messageAuthor.username} (${messageAuthor.id})`);
     } catch (err) {
       console.error("Error handling reaction add:", err);
     }
@@ -200,7 +224,8 @@ client.on(
       if (!messageAuthor || messageAuthor.bot) return;
       if (messageAuthor.id === user.id) return;
 
-      await decrementSobs(messageAuthor.id, 1);
+      await decrementSobs(messageAuthor.id);
+      console.log(`-1 sob for ${messageAuthor.username} (${messageAuthor.id})`);
     } catch (err) {
       console.error("Error handling reaction remove:", err);
     }
