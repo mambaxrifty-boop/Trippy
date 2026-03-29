@@ -2,7 +2,7 @@
 set -e
 
 echo "Starting Discord bot..."
-node --enable-source-maps /home/runner/workspace/artifacts/discord-bot/dist/index.mjs &
+node --enable-source-maps /home/runner/workspace/artifacts/discord-bot/dist/index.cjs &
 BOT_PID=$!
 
 echo "Starting API server..."
