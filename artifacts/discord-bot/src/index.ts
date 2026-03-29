@@ -15,6 +15,8 @@ import { eq, desc, sql } from "drizzle-orm";
 
 const SOB_EMOJI = "😭";
 
+const handledMessages = new Set<string>();
+
 const client = new Client({
   intents: [
     GatewayIntentBits.Guilds,
@@ -110,6 +112,13 @@ client.once(Events.ClientReady, (readyClient) => {
 
 client.on(Events.MessageCreate, async (message: Message) => {
   if (message.author.bot) return;
+
+  if (handledMessages.has(message.id)) return;
+  handledMessages.add(message.id);
+  if (handledMessages.size > 1000) {
+    const first = handledMessages.values().next().value;
+    if (first) handledMessages.delete(first);
+  }
 
   const content = message.content.trim();
 
