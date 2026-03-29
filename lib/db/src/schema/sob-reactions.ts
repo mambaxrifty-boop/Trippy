@@ -1,12 +1,10 @@
-import { pgTable, text, timestamp, primaryKey } from "drizzle-orm/pg-core";
+import { pgTable, text, integer, timestamp } from "drizzle-orm/pg-core";
 
-export const sobReactionsTable = pgTable("sob_reactions", {
-  messageId: text("message_id").notNull(),
-  reactorUserId: text("reactor_user_id").notNull(),
+export const messageSobCountsTable = pgTable("message_sob_counts", {
+  messageId: text("message_id").primaryKey(),
   targetUserId: text("target_user_id").notNull(),
-  createdAt: timestamp("created_at").notNull().defaultNow(),
-}, (t) => [
-  primaryKey({ columns: [t.messageId, t.reactorUserId] }),
-]);
+  sobCount: integer("sob_count").notNull().default(0),
+  updatedAt: timestamp("updated_at").notNull().defaultNow(),
+});
 
-export type SobReaction = typeof sobReactionsTable.$inferSelect;
+export type MessageSobCount = typeof messageSobCountsTable.$inferSelect;

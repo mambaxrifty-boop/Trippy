@@ -10,8 +10,8 @@ import {
   type User,
   type PartialUser,
 } from "discord.js";
-import { db, sobsTable, sobReactionsTable } from "@workspace/db";
-import { eq, desc, sql, and } from "drizzle-orm";
+import { db, sobsTable, messageSobCountsTable } from "@workspace/db";
+import { eq, desc, sql } from "drizzle-orm";
 
 const SOB_EMOJI = "😭";
 
@@ -58,72 +58,49 @@ async function getLeaderboard(limit = 10): Promise<Array<typeof sobsTable.$infer
 }
 
 /**
- * Records a sob reaction. Returns false if already recorded (duplicate), true if newly added.
+ * Updates the sob count for a message using the current reaction.count from Discord.
+ * This is the source of truth — no per-user tracking needed.
  */
-async function recordReactionAdd(
+async function updateMessageSobCount(
   messageId: string,
-  reactorUserId: string,
   targetUserId: string,
   targetUsername: string,
-  targetDisplayName: string
-): Promise<boolean> {
-  // Try to insert the reaction record — if it already exists, skip
-  const inserted = await db
-    .insert(sobReactionsTable)
-    .values({ messageId, reactorUserId, targetUserId })
-    .onConflictDoNothing()
-    .returning();
-
-  if (inserted.length === 0) {
-    // Already counted, ignore
-    return false;
-  }
-
-  // New reaction — increment sob count
+  targetDisplayName: string,
+  newCount: number
+): Promise<void> {
   await ensureUser(targetUserId, targetUsername, targetDisplayName);
+
+  // Get the old count for this message
+  const existing = await db
+    .select({ sobCount: messageSobCountsTable.sobCount })
+    .from(messageSobCountsTable)
+    .where(eq(messageSobCountsTable.messageId, messageId))
+    .limit(1);
+
+  const oldCount = existing[0]?.sobCount ?? 0;
+  const diff = newCount - oldCount;
+
+  if (diff === 0) return;
+
+  // Upsert the per-message count
+  await db
+    .insert(messageSobCountsTable)
+    .values({ messageId, targetUserId, sobCount: newCount })
+    .onConflictDoUpdate({
+      target: messageSobCountsTable.messageId,
+      set: { sobCount: newCount, updatedAt: new Date() },
+    });
+
+  // Apply the diff to the user's total
   await db
     .update(sobsTable)
     .set({
-      sobCount: sql`${sobsTable.sobCount} + 1`,
+      sobCount: sql`GREATEST(${sobsTable.sobCount} + ${sql.raw(String(diff))}, 0)`,
       updatedAt: new Date(),
     })
     .where(eq(sobsTable.userId, targetUserId));
 
-  return true;
-}
-
-/**
- * Removes a sob reaction. Returns true if a record existed and was removed.
- */
-async function recordReactionRemove(
-  messageId: string,
-  reactorUserId: string,
-  targetUserId: string
-): Promise<boolean> {
-  const deleted = await db
-    .delete(sobReactionsTable)
-    .where(
-      and(
-        eq(sobReactionsTable.messageId, messageId),
-        eq(sobReactionsTable.reactorUserId, reactorUserId)
-      )
-    )
-    .returning();
-
-  if (deleted.length === 0) {
-    return false;
-  }
-
-  // Decrement sob count (floor at 0)
-  await db
-    .update(sobsTable)
-    .set({
-      sobCount: sql`GREATEST(${sobsTable.sobCount} - 1, 0)`,
-      updatedAt: new Date(),
-    })
-    .where(eq(sobsTable.userId, targetUserId));
-
-  return true;
+  console.log(`Message ${messageId}: ${oldCount} → ${newCount} sobs (diff ${diff > 0 ? "+" : ""}${diff}) for ${targetUsername}`);
 }
 
 client.once(Events.ClientReady, (readyClient) => {
@@ -222,8 +199,9 @@ client.on(
   Events.MessageReactionAdd,
   async (
     reaction: MessageReaction | PartialMessageReaction,
-    _user: User | PartialUser
+    user: User | PartialUser
   ) => {
+    if (user.bot) return;
     if (reaction.emoji.name !== SOB_EMOJI) return;
 
     try {
@@ -232,36 +210,18 @@ client.on(
 
       const messageAuthor = reaction.message.author;
       if (!messageAuthor || messageAuthor.bot) return;
+      if (messageAuthor.id === user.id) return;
 
-      // Fetch ALL users who have reacted with 😭 on this message
-      // This catches any reactions that were added before the bot was tracking
-      let after: string | undefined = undefined;
-      let totalAdded = 0;
-      while (true) {
-        const users = await reaction.users.fetch({ limit: 100, after });
-        if (users.size === 0) break;
+      // Use reaction.count — Discord tells us exactly how many sobs this message has
+      const totalReactions = reaction.count ?? 1;
 
-        for (const [reactorId, reactor] of users) {
-          if (reactor.bot) continue;
-          if (reactorId === messageAuthor.id) continue; // no self-sobs
-
-          const added = await recordReactionAdd(
-            reaction.message.id,
-            reactorId,
-            messageAuthor.id,
-            messageAuthor.username,
-            messageAuthor.displayName ?? messageAuthor.username
-          );
-          if (added) totalAdded++;
-        }
-
-        if (users.size < 100) break;
-        after = users.lastKey();
-      }
-
-      if (totalAdded > 0) {
-        console.log(`+${totalAdded} sob(s) for ${messageAuthor.username} on message ${reaction.message.id}`);
-      }
+      await updateMessageSobCount(
+        reaction.message.id,
+        messageAuthor.id,
+        messageAuthor.username,
+        messageAuthor.displayName ?? messageAuthor.username,
+        totalReactions
+      );
     } catch (err) {
       console.error("Error handling reaction add:", err);
     }
@@ -285,15 +245,15 @@ client.on(
       if (!messageAuthor || messageAuthor.bot) return;
       if (messageAuthor.id === user.id) return;
 
-      const removed = await recordReactionRemove(
-        reaction.message.id,
-        user.id,
-        messageAuthor.id
-      );
+      const totalReactions = reaction.count ?? 0;
 
-      if (removed) {
-        console.log(`-1 sob for ${messageAuthor.username}`);
-      }
+      await updateMessageSobCount(
+        reaction.message.id,
+        messageAuthor.id,
+        messageAuthor.username,
+        messageAuthor.displayName ?? messageAuthor.username,
+        totalReactions
+      );
     } catch (err) {
       console.error("Error handling reaction remove:", err);
     }
