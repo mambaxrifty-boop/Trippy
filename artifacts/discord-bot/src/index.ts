@@ -222,9 +222,8 @@ client.on(
   Events.MessageReactionAdd,
   async (
     reaction: MessageReaction | PartialMessageReaction,
-    user: User | PartialUser
+    _user: User | PartialUser
   ) => {
-    if (user.bot) return;
     if (reaction.emoji.name !== SOB_EMOJI) return;
 
     try {
@@ -233,20 +232,35 @@ client.on(
 
       const messageAuthor = reaction.message.author;
       if (!messageAuthor || messageAuthor.bot) return;
-      if (messageAuthor.id === user.id) return;
 
-      const added = await recordReactionAdd(
-        reaction.message.id,
-        user.id,
-        messageAuthor.id,
-        messageAuthor.username,
-        messageAuthor.displayName ?? messageAuthor.username
-      );
+      // Fetch ALL users who have reacted with 😭 on this message
+      // This catches any reactions that were added before the bot was tracking
+      let after: string | undefined = undefined;
+      let totalAdded = 0;
+      while (true) {
+        const users = await reaction.users.fetch({ limit: 100, after });
+        if (users.size === 0) break;
 
-      if (added) {
-        console.log(`+1 sob for ${messageAuthor.username} from ${user.id}`);
-      } else {
-        console.log(`Duplicate reaction ignored for message ${reaction.message.id} from ${user.id}`);
+        for (const [reactorId, reactor] of users) {
+          if (reactor.bot) continue;
+          if (reactorId === messageAuthor.id) continue; // no self-sobs
+
+          const added = await recordReactionAdd(
+            reaction.message.id,
+            reactorId,
+            messageAuthor.id,
+            messageAuthor.username,
+            messageAuthor.displayName ?? messageAuthor.username
+          );
+          if (added) totalAdded++;
+        }
+
+        if (users.size < 100) break;
+        after = users.lastKey();
+      }
+
+      if (totalAdded > 0) {
+        console.log(`+${totalAdded} sob(s) for ${messageAuthor.username} on message ${reaction.message.id}`);
       }
     } catch (err) {
       console.error("Error handling reaction add:", err);
