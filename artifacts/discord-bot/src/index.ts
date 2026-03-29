@@ -113,7 +113,7 @@ client.on(Events.MessageCreate, async (message: Message) => {
 
   const content = message.content.trim();
 
-  if (content.toLowerCase() === "x") {
+  if (content.toLowerCase() === "x" || content.toLowerCase() === "sob") {
     try {
       await message.react(SOB_EMOJI);
     } catch (err) {
